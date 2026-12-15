@@ -1861,6 +1861,18 @@ router.post(
 
 const AI_GROUPS = new Set(['knows', 'interested', 'not_interested', 'not_asked']);
 
+// The candidates in one group of the AI Course chart on the overview, or null for any other value.
+async function aiGroupFilter(ai) {
+  if (!AI_GROUPS.has(ai)) return null;
+  const leadIds = (await aiCourseLeads.find({}, { projection: { _id: 0, candidate_id: 1 } }).toArray()).map((l) => l.candidate_id);
+  return {
+    knows: { ai_known: 'yes' },
+    interested: { id: { $in: leadIds } },
+    not_interested: { ai_course: 'no', id: { $nin: leadIds } },
+    not_asked: { ai_known: { $ne: 'yes' }, ai_course: { $nin: ['yes', 'no'] }, id: { $nin: leadIds } },
+  }[ai];
+}
+
 router.get(
   '/admin/candidates',
   requireAdmin,
@@ -1877,17 +1889,8 @@ router.get(
       }
     }
     // One group of the AI Course chart on the overview: ?ai=knows | interested | not_interested | not_asked
-    const ai = String(req.query.ai ?? '');
-    if (AI_GROUPS.has(ai)) {
-      const leadIds = (await aiCourseLeads.find({}, { projection: { _id: 0, candidate_id: 1 } }).toArray()).map((l) => l.candidate_id);
-      const group = {
-        knows: { ai_known: 'yes' },
-        interested: { id: { $in: leadIds } },
-        not_interested: { ai_course: 'no', id: { $nin: leadIds } },
-        not_asked: { ai_known: { $ne: 'yes' }, ai_course: { $nin: ['yes', 'no'] }, id: { $nin: leadIds } },
-      }[ai];
-      filter = Object.keys(filter).length ? { $and: [filter, group] } : group;
-    }
+    const group = await aiGroupFilter(String(req.query.ai ?? ''));
+    if (group) filter = Object.keys(filter).length ? { $and: [filter, group] } : group;
     const [total, rows] = await Promise.all([
       candidates.countDocuments(filter),
       candidates.find(filter, { ...NO_ID, sort: { id: -1 }, skip: offset, limit }).toArray(),
@@ -2050,13 +2053,16 @@ router.get(
   '/admin/export/candidates',
   requireAdmin,
   wrap(async (req, res) => {
+    // ?ai=<group> limits the sheet to one group of the AI Course chart on the overview.
+    const ai = String(req.query.ai ?? '');
+    const group = await aiGroupFilter(ai);
     const [rows, counts] = await Promise.all([
-      candidates.find({}, { ...NO_ID, sort: { id: 1 } }).toArray(),
+      candidates.find(group || {}, { ...NO_ID, sort: { id: 1 } }).toArray(),
       countBy(applications, 'candidate_id'),
     ]);
     sendSheet(
       res,
-      'job-fair-candidates.xlsx',
+      group ? `ai-knowledge-${ai.replace('_', '-')}.xlsx` : 'job-fair-candidates.xlsx',
       'Candidates',
       [
         'Reg No', 'Name', 'Mobile', 'Email', 'Gender', 'Date of Birth', 'Pincode', 'City', 'Qualification', 'Course / Stream',

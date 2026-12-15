@@ -218,6 +218,19 @@ function StudentList({ group, onClose }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [openId, setOpenId] = useState(null);
+  const [exporting, setExporting] = useState(false);
+  const toast = useToast();
+
+  async function exportGroup() {
+    setExporting(true);
+    try {
+      await download(`/admin/export/candidates?ai=${group.key}`, `ai-knowledge-${group.key.replace('_', '-')}.xlsx`);
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const load = useCallback(() => {
     setError('');
@@ -246,6 +259,11 @@ function StudentList({ group, onClose }) {
         <p className="py-8 text-center text-sm text-slate-500">No students in this group.</p>
       ) : (
         <>
+          <div className="mb-3 flex justify-end">
+            <Button variant="secondary" size="sm" onClick={exportGroup} loading={exporting}>
+              {!exporting && <Download className="size-4" aria-hidden="true" />} Download Excel
+            </Button>
+          </div>
           <ul className="divide-y divide-slate-100 rounded-2xl ring-1 ring-slate-200">
             {data.rows.map((c) => (
               <li key={c.id}>
